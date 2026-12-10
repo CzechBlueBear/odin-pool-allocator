@@ -1,11 +1,10 @@
 package pool_allocator
 
 import "base:runtime"
-import "core:log"
 import "core:slice"
 
 /*
- A simple, compact allocator for managing a fixed-size memory pool.
+ A simple, compact allocator that uses a fixed-size memory pool as the heap.
  (Possibility to handle a growable pool will be added in the future.)
 
  Definitely not the fastest around, nor the most efficient, but it is simple,
@@ -23,7 +22,7 @@ import "core:slice"
 /*
  Create an Allocator structure for the pool allocator, allowing it to be used as the default allocator.
  */
-init_pool_allocator :: proc (allocator: ^Allocator, pool: rawptr, pool_size: u64) -> runtime.Allocator {
+init_pool_allocator :: proc "contextless" (allocator: ^Allocator, pool: rawptr, pool_size: u64) -> runtime.Allocator {
 	init_allocator(allocator, uintptr(pool), pool_size)
 	return runtime.Allocator {
 		pool_allocator_proc,
@@ -135,7 +134,7 @@ Descriptor :: struct {
 	block_size:    i64,
 }
 
-init_allocator :: proc (allocator: ^Allocator, pool: uintptr, pool_size: u64) {
+init_allocator :: proc "contextless" (allocator: ^Allocator, pool: uintptr, pool_size: u64) {
 	allocator.pool_bottom = pool
 	allocator.pool_top = pool + uintptr(pool_size)
 	allocator.free = pool_size
@@ -193,7 +192,7 @@ free :: proc (allocator: ^Allocator, address: rawptr) -> runtime.Allocator_Error
 	}
 
 	if uintptr(address) < allocator.pool_bottom || uintptr(address) > allocator.pool_top {
-		log.error("address not from this pool:", rawptr(address))
+		//log.error("address not from this pool:", rawptr(address))
 		return .Invalid_Pointer
 	}
 
@@ -205,7 +204,7 @@ free :: proc (allocator: ^Allocator, address: rawptr) -> runtime.Allocator_Error
 
 		if uintptr(address) == descriptor.block_address {
 			if descriptor.block_size < 0 {
-				log.error("double free: addr", address, "size", descriptor.block_size)
+				//log.error("double free: addr", address, "size", descriptor.block_size)
 				return .Invalid_Pointer
 			}
 
@@ -224,7 +223,7 @@ free :: proc (allocator: ^Allocator, address: rawptr) -> runtime.Allocator_Error
 		}
 	}
 
-	log.error("address does not match any block:", rawptr(address))
+	//log.error("address does not match any block:", rawptr(address))
 	return .Invalid_Pointer
 }
 
@@ -403,14 +402,6 @@ _try_coalesce_last_block :: proc (allocator: ^Allocator) -> bool {
 		asm_memset(dst, u8(val), count)
 	}
 	return dst
-}
-
-log_allocator_stats :: proc (allocator: ^Allocator) {
-	log.info("allocator: pool@", rawptr(allocator.pool_bottom),
-		allocator.descriptor_count, "descr,",
-		allocator.pool_top - allocator.pool_cork, "B alloc'd,",
-		allocator.free, "B free"
-	)
 }
 
 main :: proc() {

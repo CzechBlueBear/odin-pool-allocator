@@ -2,9 +2,18 @@ package pool_allocator
 
 import "base:runtime"
 import "core:testing"
+import "core:log"
 
 TESTING_POOL_SIZE :: 65536
 TESTING_POOL: [TESTING_POOL_SIZE]u8 = {}
+
+log_allocator_stats :: proc (allocator: ^Allocator) {
+    log.info("allocator: pool@", rawptr(allocator.pool_bottom),
+        allocator.descriptor_count, "descr,",
+        allocator.pool_top - allocator.pool_cork, "B alloc'd,",
+        allocator.free, "B free"
+    )
+}
 
 /*
  Test the initialization and simplest possible allocations of 16 byte blocks.
@@ -139,8 +148,29 @@ test3 :: proc(t: ^testing.T) {
     for i in 0..<len(blocks) {
         if i & 0x1 == 0 {
             free(&allocator, blocks[i])
+            testing.expect_value(t, err, runtime.Allocator_Error.None)
         }
     }
+
+    log_allocator_stats(&allocator)
+}
+
+TESTING_POOL_4: [TESTING_POOL_SIZE]u8
+
+/*
+ Use the allocator within normal Odin code.
+ */
+@(test)
+test4 :: proc (t: ^testing.T) {
+
+    prev_allocator := context.allocator
+    defer context.allocator = prev_allocator
+
+    allocator: Allocator
+    context.allocator = init_pool_allocator(&allocator, &TESTING_POOL_4, TESTING_POOL_SIZE)
+
+    p := new(int)
+    p^ = 42
 
     log_allocator_stats(&allocator)
 }
