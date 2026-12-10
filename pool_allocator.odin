@@ -4,22 +4,6 @@ import "base:runtime"
 import "core:slice"
 
 /*
- A simple, compact allocator that uses a fixed-size memory pool as the heap.
- (Possibility to handle a growable pool will be added in the future.)
-
- Definitely not the fastest around, nor the most efficient, but it is simple,
- predictable, and I guess it should handle most normal use cases well.
-
- Allocation times are mostly something like O(n) in worst case, depending on the number
- (not size) of existing allocations.
- Freeing is usually between O(1) and O(n).
-
- By itself, the allocator does not use any system calls and does not have any global state.
- Multiple instances of the allocator can be used at the same time, but accesses to one allocator
- are not thread-safe (using one allocator per thread is fine, though).
- */
-
-/*
  Create an Allocator structure for the pool allocator, allowing it to be used as the default allocator.
  */
 init_pool_allocator :: proc "contextless" (allocator: ^Allocator, pool: rawptr, pool_size: u64) -> runtime.Allocator {
@@ -62,6 +46,9 @@ pool_allocator_proc :: proc (
 
 		case .Free:
 			return nil, free(allocator, old_memory)
+
+		case .Free_All:
+			return nil, free_all(allocator)
 
 		case .Query_Features:
 			set := (^runtime.Allocator_Mode_Set)(old_memory)
@@ -225,6 +212,14 @@ free :: proc (allocator: ^Allocator, address: rawptr) -> runtime.Allocator_Error
 
 	//log.error("address does not match any block:", rawptr(address))
 	return .Invalid_Pointer
+}
+
+free_all :: proc (allocator: ^Allocator) -> runtime.Allocator_Error {
+	allocator.pool_cork = allocator.pool_top
+	allocator.free = u64(allocator.pool_top - allocator.pool_bottom)
+	allocator.descriptors = allocator.pool_bottom
+	allocator.descriptor_count = 0
+	return .None
 }
 
 /*
