@@ -3,10 +3,28 @@ package pool_allocator
 import "base:runtime"
 import "core:slice"
 
+MIN_POOL_SIZE :: 32768
+
 /*
  Create an Allocator structure for the pool allocator, allowing it to be used as the default allocator.
  */
-init_pool_allocator :: proc "contextless" (allocator: ^Allocator, pool: rawptr, pool_size: u64) -> runtime.Allocator {
+init_pool_allocator :: proc (allocator: ^Allocator, pool: rawptr, pool_size: u64) -> runtime.Allocator {
+	assert(uintptr(pool) >= MIN_POOL_SIZE, "pool is too small")
+
+	if allocator == nil {
+		// Alternative way to be used when the caller cannot, for any reason,
+		// put the allocator state structure on the stack.
+		// Uses a small part of the pool to hold the structure itself.
+		alt_allocator := cast(^Allocator)(pool)
+		alt_pool := rawptr(uintptr(pool) + size_of(Allocator))
+		alt_pool_size := pool_size - size_of(Allocator)
+		init_allocator(alt_allocator, uintptr(alt_pool), alt_pool_size)
+		return runtime.Allocator {
+			pool_allocator_proc,
+			rawptr(alt_allocator)
+		}
+	}
+
 	init_allocator(allocator, uintptr(pool), pool_size)
 	return runtime.Allocator {
 		pool_allocator_proc,
@@ -225,8 +243,8 @@ free_all :: proc (allocator: ^Allocator) -> runtime.Allocator_Error {
 /*
  Returns the size, in bytes, of the area used by descriptors.
  */
-_get_descriptors_size :: proc (allocator: ^Allocator) -> u64 {
-	return allocator.descriptor_count * size_of(Descriptor)
+_get_descriptors_size :: proc (allocator: ^Allocator) -> uintptr {
+	return uintptr(allocator.descriptor_count * size_of(Descriptor))
 }
 
 /*
@@ -236,7 +254,7 @@ _get_descriptors_size :: proc (allocator: ^Allocator) -> u64 {
  */
 _get_descriptor :: proc (allocator: ^Allocator, index: u64) -> ^Descriptor {
 	assert(index < allocator.descriptor_count)
-	descriptor := (^Descriptor)(uintptr(allocator.descriptors) + uintptr(index*size_of(Descriptor)))
+	descriptor := (^Descriptor)(allocator.descriptors + uintptr(index*size_of(Descriptor)))
 	return descriptor
 }
 
@@ -298,7 +316,7 @@ _allocate_with_existing_descriptors :: proc (allocator: ^Allocator, request: u64
  that is not currently subdivided into blocks.
  */
 _get_free_pool_space :: proc (allocator: ^Allocator) -> uintptr {
-	return allocator.pool_cork - allocator.pool_bottom - uintptr(_get_descriptors_size(allocator))
+	return allocator.pool_cork - allocator.pool_bottom - _get_descriptors_size(allocator)
 }
 
 /*
@@ -319,16 +337,16 @@ _allocate_from_pool :: proc (allocator: ^Allocator, request: uintptr) -> (rawptr
 	}
 
 	// sanity check:
-	// if we hit the bottom of the pool by trying to add an allocator descriptor,
+	// if we hit the cork by trying to add an allocator descriptor,
 	// we have made a mistake in calculating free space somewhere
-	assert(uintptr(allocator.descriptors) + uintptr(_get_descriptors_size(allocator)) < allocator.pool_cork)
+	assert(allocator.descriptors + _get_descriptors_size(allocator) < allocator.pool_cork)
 
 	// take the requested amount of space from the pool
 	address := allocator.pool_cork - request
 	allocator.pool_cork -= request
 
 	// add a new descriptor for the newly allocated block
-	descriptor := (^Descriptor)(uintptr(allocator.descriptors) + uintptr(_get_descriptors_size(allocator)))
+	descriptor := (^Descriptor)(allocator.descriptors + _get_descriptors_size(allocator))
 	allocator.descriptor_count += 1
 	descriptor.block_address = address
 	descriptor.block_size = i64(request)

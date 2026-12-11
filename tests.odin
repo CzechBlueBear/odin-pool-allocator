@@ -3,6 +3,7 @@ package pool_allocator
 import "base:runtime"
 import "core:testing"
 import "core:log"
+import "core:strings"
 
 TESTING_POOL_SIZE :: 65536
 TESTING_POOL: [TESTING_POOL_SIZE]u8 = {}
@@ -166,11 +167,17 @@ test4 :: proc (t: ^testing.T) {
     prev_allocator := context.allocator
     defer context.allocator = prev_allocator
 
-    allocator: Allocator
-    context.allocator = init_pool_allocator(&allocator, &TESTING_POOL_4, TESTING_POOL_SIZE)
+    //allocator: Allocator
+    context.allocator = init_pool_allocator(nil, &TESTING_POOL_4, TESTING_POOL_SIZE)
 
     p := new(int)
     p^ = 42
 
-    log_allocator_stats(&allocator)
+    s := strings.clone("Hellope!")
+
+    // not ready: requires special alignment
+    // m: map[string]string
+    // m["Hello"] = "world!"
+
+    log_allocator_stats(cast(^Allocator)(context.allocator.data))
 }
